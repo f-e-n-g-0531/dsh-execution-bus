@@ -150,6 +150,12 @@ test("crash guidance requires offline lock reconciliation and makes no power-los
   const crashStep = flow.match(/^4\. [^\r\n]*/m)?.[0] ?? "";
   assert.match(crashStep, /RUNTIME_ROOT_LOCKED.*停止所有访问该目录的宿主.*备份记录.*核验.*离线处置.*interrupted/);
   assert.match(crashStep, /不自动清锁或重发/);
+  const operations = readFileSync("docs/OPERATIONS.md", "utf8");
+  const lockHelp = operations.split("## 只读根锁诊断")[1]?.split("\n## ")[0] ?? "";
+  assert.match(lockHelp, /npm run diagnose:root-lock/);
+  assert.match(lockHelp, /不初始化运行时、不获取锁/);
+  assert.match(lockHelp, /不删除、抢占或重试/);
+  assert.match(flow, /第一项成功且其结果已持久化，第二项已开始但未完成/);
   const protocol = readFileSync("docs/protocol.md", "utf8");
   const checkpoint = protocol.match(/^- 记录路径：[^\r\n]*/m)?.[0] ?? "";
   assert.match(checkpoint, /不保证断电后的目录项持久性/);

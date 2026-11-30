@@ -52,6 +52,9 @@ try {
   const specs = Object.keys(expected.peerDependencies).map((name) =>
     name + "@" + (hostPins[name] ?? hostTarget),
   );
+  // Match the loader in the locked alpha.2 host SDK instead of allowing its
+  // optional peer range to pull a newer loader requiring Cordis alpha.2.
+  specs.push("@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.1");
   npm(
     [
       "install",
@@ -108,7 +111,7 @@ const preset=await import('./node_modules/@feng0531/dsh-execution-bus/dist/prese
 assert.equal(plugin.name,'xiao-he-runtime');assert.deepEqual(plugin.inject,['tools','systemPrompt','agents','agentPresets','workingDirectory']);const localeManifest=JSON.parse(readFileSync('./node_modules/@feng0531/dsh-execution-bus/package.json','utf8'));assert.equal(localeManifest.exports['./locale/*.json'],'./locale/*.json');const localeEn=JSON.parse(readFileSync('./node_modules/@feng0531/dsh-execution-bus/locale/en.json','utf8')).meta;const localeZh=JSON.parse(readFileSync('./node_modules/@feng0531/dsh-execution-bus/locale/zh.json','utf8')).meta;assert.equal(localeEn.title,'萧何 / Xiao He');assert.equal(localeZh.title,'萧何 / Xiao He');assert.match(localeEn.description,/DAG/);assert.match(localeZh.description,/DAG/);assert.deepEqual(mode.inject,plugin.inject);const tools=[];const disposers=[];
 plugin.apply({effect(fn){disposers.push(fn())},tools:{register(t){tools.push(t)}}});assert.deepEqual(tools.map(t=>t.name).sort(),['runtime_acknowledge','runtime_cancel','runtime_capabilities','runtime_decision','runtime_handoff','runtime_notification','runtime_query','runtime_result','runtime_resume','runtime_review','runtime_run','runtime_status','runtime_task']);const run=tools.find(t=>t.name==='runtime_run');assert.equal(typeof run.execute,'function');
 await assert.rejects(run.execute({},{}),/OWNING_SESSION_REQUIRED/);for(const dispose of disposers)await dispose();
-const acceptance=await import('./node_modules/@feng0531/dsh-execution-bus/scripts/acceptance-report.mjs');const template=acceptance.createTemplate({packageName:'@feng0531/dsh-execution-bus',version:'fixture',candidateSha256:'a'.repeat(64)});assert.equal(acceptance.evaluateReport(template).ready,false);await import('./node_modules/@feng0531/dsh-execution-bus/scripts/pilot-report.mjs');const manifest=await import('./node_modules/@feng0531/dsh-execution-bus/scripts/pilot-manifest.mjs');assert.equal(manifest.checkManifest(manifest.createTemplate('a'.repeat(64)),'a'.repeat(64)).evidenceReady,false);await import('./node_modules/@feng0531/dsh-execution-bus/scripts/benchmark-runtime.mjs');await import('./node_modules/@feng0531/dsh-execution-bus/scripts/session-metrics.mjs');
+const acceptance=await import('./node_modules/@feng0531/dsh-execution-bus/scripts/acceptance-report.mjs');const template=acceptance.createTemplate({packageName:'@feng0531/dsh-execution-bus',version:'fixture',candidateSha256:'a'.repeat(64)});assert.equal(acceptance.evaluateReport(template).ready,false);await import('./node_modules/@feng0531/dsh-execution-bus/scripts/pilot-report.mjs');const manifest=await import('./node_modules/@feng0531/dsh-execution-bus/scripts/pilot-manifest.mjs');assert.equal(manifest.checkManifest(manifest.createTemplate('a'.repeat(64)),'a'.repeat(64)).evidenceReady,false);await import('./node_modules/@feng0531/dsh-execution-bus/scripts/benchmark-runtime.mjs');await import('./node_modules/@feng0531/dsh-execution-bus/scripts/session-metrics.mjs');const rootLock=await import('./node_modules/@feng0531/dsh-execution-bus/scripts/diagnose-root-lock.mjs');assert.equal(typeof rootLock.diagnoseRootLock,'function');
 console.log('Production-only entries, registration and offline tool imports passed (stub host, not live DSH)');
 `;
   await writeFile(path.join(temp, "verify.mjs"), source);

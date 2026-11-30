@@ -4,7 +4,7 @@
 
 模型说明“做哪些步骤、先后有什么依赖”，萧何负责执行与保存结果；主助手（Lead）负责判断结果、继续修改和验收。适合把已经明确的重复操作交给运行时，而不是让模型每次重新编写调度代码。
 
-DSH 插件：`@feng0531/dsh-execution-bus` · [查看 npm 公开版本](https://www.npmjs.com/package/@feng0531/dsh-execution-bus) · 当前版本 **1.8.5** · [版本说明](<docs/releases/1.8.5.md>)
+DSH 插件：`@feng0531/dsh-execution-bus` · [查看 npm 公开版本](https://www.npmjs.com/package/@feng0531/dsh-execution-bus) · 当前版本 **1.9.0** · [版本说明](<docs/releases/1.9.0.md>)
 
 > **标准插件可运行普通工具计划**，也不影响 DSH 原生委派；但标准入口不会执行含 `agent` 步骤的计划。
 

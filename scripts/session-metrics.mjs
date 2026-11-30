@@ -105,7 +105,7 @@ const BUS_ERRORS =
   /\b(MUTATING_REUSE_DENIED|INVALID_OBJECT|INVALID_ID|INVALID_JSON|INVALID_JSON_ARRAY|INVALID_JSON_OBJECT|INVALID_JSON_KEY|INVALID_JSON_PROPERTY|INVALID_REQUEST|INVALID_CONTROL|INVALID_ADMISSION_POLICY|INVALID_OPTIONS|INVALID_HANDLER_OPTIONS|INVALID_RESOURCES|INVALID_TEST_INPUT|INVALID_READ_INPUT|INVALID_EDIT_INPUT|INVALID_WRITE_INPUT|INVALID_GLOB_INPUT|INVALID_GREP_INPUT|INVALID_PWSH_INPUT|INVALID_STATE_QUERY|QUEUE_WAIT_TIMEOUT|HANDLER_FAILED)\b/;
 // Known non-metric events are ignored, not reported as unsupported.
 const KNOWN_EVENTS = new Set(
-  "session turn/start turn/end step/start step/end tool/call tool/result tool/ptc-dispatch tool/ptc-dispatch-start agent-preset/selected agent/inbox/spliced approval/asked approval/decided approval/policy assistant/attempt assistant/message command/done command/run compaction/end compaction/prune compaction/start compaction/summary deliverables/presented developer/message feedback/message-delete feedback/message-put feedback/record goal/change hook/invoked hook/result image/offload llm/retry llm/retry-started model/selection permission/preset plan/mode request/context request/header sandbox/mode schedule/change session-log-deepseek/delivery-accepted session/end-seed session/title session/title-llm-request subagent/catalog subagent/descriptor subagent/model-selection-policy system/message team/member team/message/delivered team/message/queued team/task todo/write tool-workflow/agent-end tool-workflow/agent-start tool-workflow/run-end tool-workflow/run-start user/message web/deepseek-search-llm-request workspace/changes".split(
+  "session turn/start turn/end step/start step/end tool/call tool/result tool/ptc-dispatch tool/ptc-dispatch-start agent-preset/selected agent/inbox/spliced approval/asked approval/decided approval/policy assistant/attempt assistant/message command/done command/run compaction/end compaction/prune compaction/start compaction/summary deliverables/presented developer/message feedback/message-delete feedback/message-put feedback/record goal/change hook/invoked hook/result image/offload job/registered job/settled llm/retry llm/retry-started model/selection permission/preset plan/mode request/context request/header sandbox/mode schedule/change session-log-deepseek/delivery-accepted session/end-seed session/title session/title-llm-request subagent/catalog subagent/descriptor subagent/model-selection-policy system/message team/member team/message/delivered team/message/queued team/task todo/write tool-workflow/agent-end tool-workflow/agent-start tool-workflow/run-end tool-workflow/run-start user/message web/deepseek-search-llm-request workspace/changes".split(
     " ",
   ),
 );
@@ -340,6 +340,159 @@ function legacyBus(data) {
     reused: value?.reused === true || /reused[^A-Za-z]+true/.test(content),
     error: grep(BUS_ERRORS),
   };
+}
+
+const TIMED_TOOLS = {
+  runtime_run: "submission", runtime_result: "resultRead", runtime_resume: "resume", job_output: "jobRead",
+};
+const STAGES = [...Object.values(TIMED_TOOLS), "reportedRunLifetime", "jobLifetime", "jobSettlementToReadResult", "resultToNextStep"];
+const stageEmpty = () => ({ candidates: 0, paired: 0, totalMs: null, minMs: null, maxMs: null });
+const stageMap = () => Object.fromEntries(STAGES.map((key) => [key, stageEmpty()]));
+const validId = (value) => typeof value === "string" && value.length > 0;
+const validClock = (value) => Number.isSafeInteger(value) && value >= 0;
+function measure(stage, start, end) {
+  stage.candidates++;
+  if (!validClock(start) || !validClock(end) || end < start) return;
+  const ms = end - start;
+  stage.paired++;
+  stage.totalMs = (stage.totalMs ?? 0) + ms;
+  stage.minMs = stage.minMs === null ? ms : Math.min(stage.minMs, ms);
+  stage.maxMs = stage.maxMs === null ? ms : Math.max(stage.maxMs, ms);
+}
+
+function stageMetrics(events) {
+  const stages = stageMap();
+  const submissions = { toolError: 0, rootLocked: 0, runReported: 0, unclassified: 0, noResult: 0 };
+  const resultReads = { full: 0, page: 0, unknown: 0 };
+  const calls = new Map(), roots = new Map(), jobs = new Map(), follow = new Map();
+  const settledCalls = new Set(), jobResults = [];
+  const stageFor = (name) => Object.hasOwn(TIMED_TOOLS, name) ? TIMED_TOOLS[name] : null;
+  const stepContext = (d) => validClock(d?.turn) && validClock(d?.step) ? d : null;
+  const job = (id) => {
+    if (!jobs.has(id)) jobs.set(id, {});
+    return jobs.get(id);
+  };
+  function record(call, d, time) {
+    const name = d.name;
+    const key = stageFor(name);
+    if (!key) return;
+    measure(stages[key], call?.time, time);
+    const args = parsedValue(call?.args ?? d.arguments);
+    if (name === "runtime_run") {
+      if (d.isError === true) {
+        submissions.toolError++;
+        const text = typeof d.content === "string" ? d.content : Array.isArray(d.content)
+          ? d.content.find((block) => block?.type === "text")?.text : d.content?.code;
+        if (typeof text === "string" && /\bRUNTIME_ROOT_LOCKED\b/.test(text.slice(0, 1000))) submissions.rootLocked++;
+      } else {
+        const v = parsedValue(d.content);
+        if (validId(v?.runId) && RUN_STATES.includes(v.state)) {
+          submissions.runReported++;
+          measure(stages.reportedRunLifetime, v.createdAt, v.finishedAt);
+        } else submissions.unclassified++;
+      }
+    }
+    if (name === "runtime_result") {
+      resultReads[validId(args?.stepId) ? "page" : validId(args?.runId) ? "full" : "unknown"]++;
+      if (d.isError !== true) {
+        const context = stepContext(call?.context);
+        if (!context) measure(stages.resultToNextStep, time, undefined);
+        else {
+          const list = follow.get(context.turn) ?? [];
+          list.push({ time, step: context.step });
+          follow.set(context.turn, list);
+        }
+      }
+    }
+    if (name === "job_output" && d.isError !== true) {
+      const id = args?.job_id;
+      jobResults.push({ id, time });
+    }
+  }
+  for (const { type, data: d, time } of events) {
+    if (!object(d)) continue;
+    if ((type === "job/registered" || type === "job/settled") && validId(d.jobId)) {
+      const item = job(d.jobId);
+      if (type === "job/registered") item.registered = d.startedAt;
+      else item.settled = d.finishedAt;
+    } else if (type === "tool/call" || type === "tool/ptc-dispatch-start") {
+      const direct = type === "tool/call";
+      if (direct && validId(d.callId) && d.name === "run_code") roots.set(d.callId, stepContext(d));
+      const id = direct ? d.callId : d.subCallId;
+      if (!stageFor(d.name)) continue;
+      if (validId(id)) {
+        const key = (direct ? "direct:" : "ptc:") + id;
+        if (!settledCalls.has(key) && !calls.has(key)) calls.set(key, { name: d.name, args: d.arguments, time,
+          context: direct ? stepContext(d) : roots.get(d.rootCallId) });
+      } else {
+        measure(stages[stageFor(d.name)], time, undefined);
+        if (d.name === "runtime_run") submissions.noResult++;
+      }
+    } else if (type === "tool/ptc-dispatch") {
+      const id = d.subCallId;
+      if (!stageFor(d.name)) continue;
+      const key = "ptc:" + id;
+      if (validId(id) && settledCalls.has(key)) continue;
+      const pending = validId(id) ? calls.get(key) : undefined;
+      if (validId(id) && (!pending || pending.name === d.name)) settledCalls.add(key);
+      const call = pending?.name === d.name ? pending : undefined;
+      if (call) calls.delete(key);
+      record(call, d, time);
+    } else if (type === "tool/result") {
+      const msg = d.message;
+      const id = msg?.callId ?? msg?.toolCallId;
+      if (!validId(id)) continue;
+      const key = "direct:" + id;
+      const call = calls.get(key);
+      if (!call) continue;
+      calls.delete(key);
+      settledCalls.add(key);
+      record(call, { name: call.name, content: msg.content, isError: Boolean(d.error) || msg.isError === true }, time);
+    } else if (type === "step/start" && stepContext(d)) {
+      const list = follow.get(d.turn) ?? [];
+      const pending = list.filter((read) => {
+        if (d.step <= read.step) return true;
+        measure(stages.resultToNextStep, read.time, time);
+        return false;
+      });
+      if (pending.length) follow.set(d.turn, pending);
+      else follow.delete(d.turn);
+    }
+  }
+  for (const call of calls.values()) {
+    measure(stages[stageFor(call.name)], call.time, undefined);
+    if (call.name === "runtime_run") submissions.noResult++;
+  }
+  for (const { registered, settled } of jobs.values()) measure(stages.jobLifetime, registered, settled);
+  for (const { id, time } of jobResults) {
+    measure(stages.jobSettlementToReadResult, validId(id) ? jobs.get(id)?.settled : undefined, time);
+  }
+  for (const list of follow.values()) for (const read of list) measure(stages.resultToNextStep, read.time, undefined);
+  for (const stage of Object.values(stages)) stage.unpaired = stage.candidates - stage.paired;
+  return { stages, submissions, resultReads };
+}
+
+function summarizeStages(rows) {
+  const stages = stageMap();
+  const submissions = { toolError: 0, rootLocked: 0, runReported: 0, unclassified: 0, noResult: 0 };
+  const resultReads = { full: 0, page: 0, unknown: 0 };
+  for (const row of rows) {
+    const timing = row.stageTiming;
+    if (!timing) continue;
+    for (const key of Object.keys(submissions)) submissions[key] += timing.submissions[key];
+    for (const key of Object.keys(resultReads)) resultReads[key] += timing.resultReads[key];
+    for (const key of STAGES) {
+      const a = stages[key], b = timing.stages[key];
+      a.candidates += b.candidates;
+      a.paired += b.paired;
+      if (b.paired === 0) continue;
+      a.totalMs = (a.totalMs ?? 0) + b.totalMs;
+      a.minMs = a.minMs === null ? b.minMs : Math.min(a.minMs, b.minMs);
+      a.maxMs = a.maxMs === null ? b.maxMs : Math.max(a.maxMs, b.maxMs);
+    }
+  }
+  for (const stage of Object.values(stages)) stage.unpaired = stage.candidates - stage.paired;
+  return { stages, submissions, resultReads };
 }
 
 export function metricsFromEvents(events, stats = diagnostics()) {
@@ -623,6 +776,7 @@ export function metricsFromEvents(events, stats = diagnostics()) {
       : 0,
     turns: events.filter((e) => e.type === "turn/start").length,
     steps: events.filter((e) => e.type === "step/start").length,
+    stageTiming: stageMetrics(events),
     toolCalls: events.filter((e) => e.type === "tool/call").length,
     ptcDispatches: events.filter((e) => e.type === "tool/ptc-dispatch").length,
     pwsh,
@@ -771,6 +925,9 @@ export function summarize(rows) {
   const sum = (fn) => rows.reduce((n, row) => n + fn(row), 0);
   return {
     sessions: rows.length,
+    stageTiming: summarizeStages(rows),
+    stageTimingByOrigin: Object.fromEntries(ORIGINS.map((origin) =>
+      [origin, summarizeStages(rows.filter((r) => r.originClass === origin))])),
     originSessions: Object.fromEntries(ORIGINS.map((origin) =>
       [origin, rows.filter((r) => r.originClass === origin).length])),
     xiaoHeAdoption: {

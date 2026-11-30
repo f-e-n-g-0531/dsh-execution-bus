@@ -1,6 +1,6 @@
 {
   "name": "@feng0531/dsh-execution-bus",
-  "version": "1.8.5",
+  "version": "1.9.0",
   "type": "module",
   "private": false,
   "license": "MIT",
@@ -34,7 +34,8 @@
     "scripts/pilot-report.mjs",
     "scripts/pilot-manifest.mjs",
     "scripts/benchmark-runtime.mjs",
-    "scripts/session-metrics.mjs"
+    "scripts/session-metrics.mjs",
+    "scripts/diagnose-root-lock.mjs"
   ],
   "dsh": {
     "bundle": {
@@ -56,6 +57,7 @@
     "pack:candidate": "node scripts/pack.mjs",
     "verify:release": "node scripts/release-preflight.mjs",
     "metrics:sessions": "node scripts/session-metrics.mjs",
+    "diagnose:root-lock": "node scripts/diagnose-root-lock.mjs",
     "acceptance:report": "node scripts/acceptance-report.mjs",
     "pilot:report": "node scripts/pilot-report.mjs",
     "pilot:manifest": "node scripts/pilot-manifest.mjs",

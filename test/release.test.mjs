@@ -111,6 +111,7 @@ test("package whitelist rejects missing exports and sensitive additions", () => 
     "docs/SUPERAGENT-COMPARISON.md",
     "scripts/benchmark-runtime.mjs",
     "scripts/session-metrics.mjs",
+    "scripts/diagnose-root-lock.mjs",
     "docs/releases/" + pkg.version + ".md",
   ];
   const report = {

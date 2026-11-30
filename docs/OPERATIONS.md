@@ -88,6 +88,17 @@ for (const worker of saved.acceptance.workers) {
 | RUNTIME_BUSY | 等待现有运行结束或显式取消不再需要的运行；run/resume 共用 8 个配额 | 新建作用域会扩大配额 |
 | RUNTIME_STORAGE_FAILED | 停止后续写入，检查记录目录可写性、磁盘空间和实际副作用；修复后重新核对 | 内存中的失败摘要可在重启后恢复 |
 
+## 只读根锁诊断
+
+在与故障宿主相同的环境变量和工作目录下执行 `npm run diagnose:root-lock`，也可以直接运行 `node scripts/diagnose-root-lock.mjs`。命令只观察按 `XIAOHE_RUNTIME_DIR` 或默认规则解析出的路径，不初始化运行时、不获取锁、不读取运行记录正文、不输出锁 token。
+
+- `possibly_held`：当前能观察到该 PID；PID 可能已复用，不能证明它是原持锁宿主。
+- `possibly_stale`：系统报告该 PID 不存在；不证明所有宿主、后台 Job 或副作用已收束。
+- `unknown`：无法可靠读取、锁格式有误、读取期间变化或进程不可观察。
+- `not_observed`：此刻在所选路径未观察到锁，不代表存储可写或已获得运行许可。
+
+结果包含本机路径和可能的 PID，只适合操作者本地核对。无论何种状态，命令都不删除、抢占或重试；处置仍按下文「中断记录与敏感数据」执行。
+
 ## 后台任务闭环
 
 自动转后台时运行会失败、命令步骤为 unknown；依赖步骤不会放行。运行时只保存 Job 句柄，不自动收集、停止或重发。

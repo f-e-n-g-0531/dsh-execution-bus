@@ -46,6 +46,49 @@ const run = (state, steps, updatedAt = 2000) => ({
   steps,
   updatedAt,
 });
+test("stage timing correlates only observed IDs and clocks without exposing arguments", () => {
+  const ev = (type, time, data) => ({ type, time, data });
+  const start = (name, subCallId, time, args = {}, rootCallId = "root") =>
+    ev("tool/ptc-dispatch-start", time, { name, subCallId, rootCallId, arguments: args });
+  const done = (name, subCallId, time, content, isError = false) =>
+    ev("tool/ptc-dispatch", time, { name, subCallId, content, isError });
+  const stats = metricsFromEvents([
+    { ...header(), delegationDepth: 0 },
+    ev("tool/call", 1000, { name: "run_code", callId: "root", turn: 1, step: 2 }),
+    start("runtime_run", "reject", 1010),
+    done("runtime_run", "reject", 1014, "RUNTIME_ROOT_LOCKED private-secret", true),
+    start("runtime_run", "actual", 1020),
+    done("runtime_run", "actual", 1040, blocks({ ...run("succeeded", []), createdAt: 1021, finishedAt: 1038 })),
+    done("runtime_run", "actual", 1040, blocks({ ...run("succeeded", []) })),
+    start("runtime_run", "lost", 1041),
+    start("runtime_result", "page", 1042, { runId: "private-secret", stepId: "private-step" }),
+    done("runtime_result", "page", 1049, blocks(run("succeeded", []))),
+    ev("step/start", 1050, { turn: 2, step: 3 }),
+    ev("step/start", 1055, { turn: 1, step: 3 }),
+    ev("job/registered", 1058, { jobId: "private-job", startedAt: 1057 }),
+    start("job_output", "early", 1059, { job_id: "private-job" }),
+    done("job_output", "early", 1060, []),
+    start("job_output", "late", 1062, { job_id: "private-job" }),
+    done("job_output", "late", 1070, []),
+    ev("job/settled", 1071, { jobId: "private-job", finishedAt: 1065 }),
+    ev("job/registered", 1072, { jobId: "missing-clock" }),
+  ]);
+  const { stages, submissions, resultReads } = stats.stageTiming;
+  assert.deepEqual(submissions, { toolError: 1, rootLocked: 1, runReported: 1, unclassified: 0, noResult: 1 });
+  assert.deepEqual(resultReads, { full: 0, page: 1, unknown: 0 });
+  assert.deepEqual(stages.submission, { candidates: 3, paired: 2, totalMs: 24, minMs: 4, maxMs: 20, unpaired: 1 });
+  assert.equal(stages.reportedRunLifetime.totalMs, 17);
+  assert.equal(stages.resultToNextStep.totalMs, 6);
+  assert.equal(stages.jobLifetime.totalMs, 8);
+  assert.equal(stages.jobLifetime.unpaired, 1);
+  assert.equal(stages.jobSettlementToReadResult.totalMs, 5);
+  assert.equal(stages.jobSettlementToReadResult.unpaired, 1);
+  assert.equal(stages.resume.totalMs, null);
+  assert.deepEqual(summarize([stats]).stageTimingByOrigin.root, stats.stageTiming);
+  assert.equal(summarize([stats]).stageTimingByOrigin.child.stages.submission.totalMs, null);
+  assert.doesNotMatch(JSON.stringify(stats.stageTiming), /private/);
+});
+
 const encode = (events) =>
   events.map((event) => JSON.stringify(event)).join("\n") + "\n";
 const hasZstd =

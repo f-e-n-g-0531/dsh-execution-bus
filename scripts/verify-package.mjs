@@ -103,6 +103,7 @@ export function verifyReport(r, p) {
     "docs/SUPERAGENT-COMPARISON.md",
     "scripts/benchmark-runtime.mjs",
     "scripts/session-metrics.mjs",
+    "scripts/diagnose-root-lock.mjs",
     "docs/releases/" + p.version + ".md",
   ];
   const allowed = new Set([
