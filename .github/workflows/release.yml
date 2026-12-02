@@ -107,6 +107,8 @@ jobs:
         with:
           artifact-ids: ${{ needs.publish-npm.outputs.artifact-id }}
           path: artifacts/candidate/
+          # By-ID downloads otherwise extract beneath an artifact-name directory.
+          merge-multiple: true
       - name: Verify the downloaded release candidate
         shell: bash
         env:

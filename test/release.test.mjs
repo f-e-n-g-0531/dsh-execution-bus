@@ -214,6 +214,7 @@ test("release keeps npm verification and GitHub publication in separate environm
   assert.equal(npm.outputs["artifact-id"], "${{ steps." + upload.id + ".outputs.artifact-id }}");
   assert.equal(download.with["artifact-ids"], "${{ needs.publish-npm.outputs.artifact-id }}");
   assert.equal(download.with.path, upload.with.path);
+  assert.equal(download.with["merge-multiple"], true);
   assert.equal(github.steps[0].with.ref, "${{ needs.publish-npm.outputs.commit }}");
   const verify = github.steps.find((step) => step.run?.includes("sha256sum --check --strict"));
   assert.equal(verify.env.EXPECTED_SHA256, "${{ needs.publish-npm.outputs.sha256 }}");
