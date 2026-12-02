@@ -14,6 +14,8 @@ node dev/benchmark-query.mjs --fs-counts --iterations 1 > artifacts/query-benchm
 - `immediateDelayMs` 是预先排队的 `setImmediate` 延迟，不是独占 CPU 时间或生产 UI 延迟。`--fs-counts` 在独立 Node 进程运行，仅统计同步 JavaScript API，不等于内核调用次数；不要推算阶段耗时。
 - 原始报告包含 Node／平台、运行时构建摘要、测试脚本摘要和逐次结果。摘要不认证第三方依赖、宿主或整包。
 
+`--smoke` 只用于回归检查（各场景 40 条，深页改用 `offset=10`）；耗时或归因比较不使用此模式。
+
 ## 2026-12-02 本地开发基线
 
 Windows x64 / Node 26.13.1，每场景 5 对，40/40 语义核对通过；另一次插桩采集 8/8 通过。表中单位为毫秒，列值为中位数（最小–最大）。

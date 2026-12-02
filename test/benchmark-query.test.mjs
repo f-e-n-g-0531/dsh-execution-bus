@@ -14,13 +14,16 @@ test("query benchmark bounds repeat count and does not accept input paths", () =
 });
 
 test("query benchmark checks old actions, deep pages and separates timed and instrumented data", { timeout: 120000 }, () => {
-  const run = (...flags) => JSON.parse(execFileSync(process.execPath, [script, ...flags, "--iterations", "1"],
+  const run = (...flags) => JSON.parse(execFileSync(process.execPath, [script, ...flags, "--smoke", "--iterations", "1"],
     { encoding: "utf8", timeout: 55000 }));
   const timed = run();
   const counted = run("--fs-counts");
   assert.equal(timed.verified, true);
   assert.equal(counted.verified, true);
   assert.equal(timed.mode, "timing");
+  assert.equal(timed.profile, "smoke");
+  assert.equal(counted.profile, "smoke");
+  assert.ok(timed.scenarios.every((scenario) => scenario.records === 40));
   assert.equal(counted.mode, "fs-counts");
   assert.equal(timed.artifactSha256, counted.artifactSha256);
   assert.equal(timed.harnessSha256, counted.harnessSha256);
@@ -29,9 +32,9 @@ test("query benchmark checks old actions, deep pages and separates timed and ins
   assert.deepEqual(timed.samples.map((s) => s.expected), counted.samples.map((s) => s.expected));
   const deep = timed.samples.find((s) => s.scenario === "mixed-large-deep");
   const sparse = timed.samples.find((s) => s.scenario === "mixed-large");
-  assert.deepEqual(deep.expected.runIds, ["run-query-00000198", "run-query-00000196"]);
+  assert.deepEqual(deep.expected.runIds, ["run-query-00000018", "run-query-00000016"]);
   assert.deepEqual(sparse.expected.runIds, ["run-query-00000006", "run-query-00000004"]);
-  assert.equal(sparse.expected.scannedCount, 500);
+  assert.equal(sparse.expected.scannedCount, 20);
   assert.equal(sparse.expected.matchedCount, 4);
   for (const sample of timed.samples) {
     assert.ok(Number.isFinite(sample.operationMs) && sample.operationMs >= 0);

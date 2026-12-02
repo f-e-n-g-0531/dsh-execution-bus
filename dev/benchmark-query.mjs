@@ -17,6 +17,11 @@ const presets = [
   { name: "mixed-large-deep", records: 1000, multiOwner: true, payloadBytes: payload.length, offset: 400, view: "review" },
 ];
 
+// CI verifies the same invariants without thousands of fsyncs per job.
+const smokePresets = presets.map((scenario) => ({
+  ...scenario, records: 40, offset: scenario.offset === 0 ? 0 : 10,
+}));
+
 function harnessDigest() {
   const hash = createHash("sha256");
   for (const name of ["./benchmark-query.mjs", "../scripts/benchmark-runtime.mjs", "./fs-probe.mjs"]) {
@@ -106,7 +111,8 @@ function distribution(values) {
   return { min: sorted[0], median: sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2, max: sorted.at(-1) };
 }
 
-export async function runQueryBenchmark(iterations, countFs = false) {
+export async function runQueryBenchmark(iterations, countFs = false, smoke = false) {
+  const scenarios = smoke ? smokePresets : presets;
   if (!Number.isInteger(iterations) || iterations < 1 || iterations > 10) throw Error("QUERY_BENCHMARK_INVALID_OPTIONS");
   const artifactSha256 = runtimeArtifactDigest(dist);
   const harnessSha256 = harnessDigest();
@@ -114,10 +120,10 @@ export async function runQueryBenchmark(iterations, countFs = false) {
   const samples = [];
   // Rotate scenario order so no scenario is always first in the process.
   for (let i = 0; i < iterations; i++)
-    for (let j = 0; j < presets.length; j++) samples.push(...await pair(runtime, presets[(i + j) % presets.length], i + 1, countFs));
+    for (let j = 0; j < scenarios.length; j++) samples.push(...await pair(runtime, scenarios[(i + j) % scenarios.length], i + 1, countFs));
   if (runtime.artifactDigest !== artifactSha256 || runtimeArtifactDigest(dist) !== artifactSha256 || harnessDigest() !== harnessSha256)
     throw Error("QUERY_BENCHMARK_INPUT_CHANGED");
-  const summary = presets.flatMap(({ name }) => ["first", "repeat"].map((phase) => {
+  const summary = scenarios.flatMap(({ name }) => ["first", "repeat"].map((phase) => {
     const rows = samples.filter((sample) => sample.scenario === name && sample.phase === phase);
     const verified = rows.filter((sample) => sample.outcome === "verified");
     return { scenario: name, phase, attempted: rows.length, verified: verified.length,
@@ -125,15 +131,18 @@ export async function runQueryBenchmark(iterations, countFs = false) {
         immediateDelayMs: distribution(verified.map((sample) => sample.immediateDelayMs)) }) };
   }));
   return { version: 1, node: process.version, platform: process.platform, arch: process.arch,
-    artifactSha256, harnessSha256, mode: countFs ? "fs-counts" : "timing", iterations, scenarios: presets, samples, summary,
+    artifactSha256, harnessSha256, mode: countFs ? "fs-counts" : "timing", iterations, profile: smoke ? "smoke" : "full", scenarios, samples, summary,
     verified: samples.every((sample) => sample.outcome === "verified") };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     const args = process.argv.slice(2);
-    const countFs = args[0] === "--fs-counts";
-    const report = await runQueryBenchmark(parseIterations(countFs ? args.slice(1) : args), countFs);
+    const countFs = args.includes("--fs-counts");
+    const smoke = args.includes("--smoke");
+    if (countFs) args.splice(args.indexOf("--fs-counts"), 1);
+    if (smoke) args.splice(args.indexOf("--smoke"), 1);
+    const report = await runQueryBenchmark(parseIterations(args), countFs, smoke);
     console.log(JSON.stringify(report, null, 2));
     if (!report.verified) process.exitCode = 2;
   } catch {
