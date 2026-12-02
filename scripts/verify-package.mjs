@@ -111,6 +111,8 @@ export function verifyReport(r, p) {
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "docs/FLOW-TEST.md",
+    "docs/READ-ONLY-RECOVERY-PILOT.md",
+    "docs/HOST-DELEGATION-CONTRACT.md",
     "docs/OPTIMIZATION.md",
     "docs/GITHUB-COMPARISON.md",
     "docs/INTEGRATION.md",
