@@ -182,23 +182,45 @@ test("CI is tag/manual only with four platform combinations and exact candidate 
   );
   assert.ok(!JSON.stringify(ci).includes("NODE_AUTH_TOKEN"));
 });
-test("release requires main, manual confirmation, exact-tag artifacts, npm then public verify then GitHub", () => {
+test("release keeps npm verification and GitHub publication in separate environments", () => {
   const workflow = parse(readFileSync(".github/workflows/release.yml", "utf8"));
   assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
   assert.deepEqual(workflow.permissions, {});
-  assert.equal(workflow.jobs.publish.environment, "npm-release");
-  assert.equal(workflow.jobs.publish.if, "github.ref == 'refs/heads/main'");
-  const steps = workflow.jobs.publish.steps;
-  const index = (text) => steps.findIndex((step) => step.run?.includes(text));
-  for (const step of ["release-preflight", "npm ci", "require-tag-ci", "npm-release.mjs publish", "npm-release.mjs verify", "gh release create"]) {
-    assert.ok(index(step) >= 0, `Missing required release step: ${step}`);
-  }
-  assert.ok(index("release-preflight") < index("npm ci"));
-  assert.ok(index("require-tag-ci") < index("npm-release.mjs publish"));
-  assert.ok(index("npm-release.mjs publish") < index("npm-release.mjs verify"));
-  assert.ok(index("npm-release.mjs verify") < index("gh release create"));
-  assert.equal(steps.filter((step) => step.env?.NODE_AUTH_TOKEN).length, 1);
-  assert.ok(steps[index("npm-release.mjs publish")].env.NODE_AUTH_TOKEN);
+  assert.deepEqual(Object.keys(workflow.jobs), ["publish-npm", "publish-github"]);
+  const npm = workflow.jobs["publish-npm"], github = workflow.jobs["publish-github"];
+  assert.equal(npm.environment, "npm-release");
+  assert.equal(npm.if, "github.ref == 'refs/heads/main'");
+  assert.deepEqual(npm.permissions, { contents: "read", actions: "read" });
+  assert.equal(github.environment, "execution-bus-release");
+  assert.equal(github.needs, "publish-npm");
+  assert.equal(github.if, undefined); // Default success() must gate the downstream job.
+  assert.deepEqual(github.permissions, { contents: "write" });
+  const assertOrder = (job, fragments) => {
+    let previous = -1;
+    for (const fragment of fragments) {
+      const index = job.steps.findIndex((step) => [step.run, step.uses].some((value) => value?.includes(fragment)));
+      assert.ok(index > previous, `Missing or out of order: ${fragment}`);
+      assert.equal(job.steps[index]["continue-on-error"], undefined);
+      previous = index;
+    }
+  };
+  assertOrder(npm, [
+    "release-preflight", "npm ci", "require-tag-ci", "test:install", "actions/upload-artifact@",
+    "npm-release.mjs publish", "npm-release.mjs verify",
+  ]);
+  assertOrder(github, ["actions/download-artifact@", "sha256sum --check --strict", "gh release create"]);
+  const upload = npm.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
+  const download = github.steps.find((step) => step.uses?.startsWith("actions/download-artifact@"));
+  assert.equal(npm.outputs["artifact-id"], "${{ steps." + upload.id + ".outputs.artifact-id }}");
+  assert.equal(download.with["artifact-ids"], "${{ needs.publish-npm.outputs.artifact-id }}");
+  assert.equal(download.with.path, upload.with.path);
+  assert.equal(github.steps[0].with.ref, "${{ needs.publish-npm.outputs.commit }}");
+  const verify = github.steps.find((step) => step.run?.includes("sha256sum --check --strict"));
+  assert.equal(verify.env.EXPECTED_SHA256, "${{ needs.publish-npm.outputs.sha256 }}");
+  const tokenSteps = [...npm.steps, ...github.steps].filter((step) => step.env?.NODE_AUTH_TOKEN);
+  assert.equal(tokenSteps.length, 1);
+  assert.ok(tokenSteps[0].run.includes("npm-release.mjs publish"));
+  assert.equal(tokenSteps[0].env.NODE_AUTH_TOKEN, "${{ secrets.NPM_AUTOMATION_TOKEN }}");
 });
 test("dist gate compares raw bytes and detects missing and extra files", () => {
   const cwd = mkdtempSync(path.join(tmpdir(), "xiaohe-dist-gate-"));

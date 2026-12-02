@@ -15,14 +15,18 @@ concurrency:
   group: execution-bus-release-${{ inputs.tag }}
   cancel-in-progress: false
 jobs:
-  publish:
+  publish-npm:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: npm-release
     permissions:
-      contents: write
+      contents: read
       actions: read
+    outputs:
+      commit: ${{ steps.candidate.outputs.commit }}
+      sha256: ${{ steps.candidate.outputs.sha256 }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     env:
       RELEASE_TAG: ${{ inputs.tag }}
       CONFIRM_PUBLISH: ${{ inputs.confirmation }}
@@ -60,10 +64,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
       - run: npm run test:install -- artifacts/candidate/${{ steps.pack.outputs.filename }}
+      - name: Record checked release candidate
+        id: candidate
+        shell: bash
+        run: |
+          version="${RELEASE_TAG#v}"
+          filename="feng0531-dsh-execution-bus-$version.tgz"
+          cd artifacts/candidate
+          checksum="$(sha256sum "$filename")"
+          printf '%s\n' "$checksum" | cmp - SHA256SUMS.txt
+          echo "sha256=${checksum%% *}" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Preserve checked release candidate
+        id: upload
         uses: actions/upload-artifact@v4
         with:
-          name: execution-bus-release-candidate
+          name: execution-bus-release-candidate-${{ github.run_attempt }}
           path: artifacts/candidate/
           if-no-files-found: error
       - name: Publish exact tarball to npm
@@ -72,6 +88,35 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_AUTOMATION_TOKEN }}
       - name: Verify public npm bytes
         run: node scripts/npm-release.mjs verify
+  publish-github:
+    needs: publish-npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: execution-bus-release
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.publish-npm.outputs.commit }}
+          persist-credentials: false
+      - name: Download the npm-verified release candidate
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.publish-npm.outputs.artifact-id }}
+          path: artifacts/candidate/
+      - name: Verify the downloaded release candidate
+        shell: bash
+        env:
+          EXPECTED_SHA256: ${{ needs.publish-npm.outputs.sha256 }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          filename="feng0531-dsh-execution-bus-$version.tgz"
+          cd artifacts/candidate
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$filename" | cmp - SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
       - name: Create GitHub release after public npm verification
         shell: bash
         env:

@@ -36,7 +36,7 @@ npm run test:install -- artifacts/candidate/feng0531-dsh-execution-bus-X.Y.Z.tgz
 
 从 main 手动运行 [Publish GitHub and npm](https://github.com/f-e-n-g-0531/dsh-execution-bus/blob/main/.github/workflows/release.yml)，输入已验证标签和确认词 publish-execution-bus。工作流并非由普通分支推送自动发布。
 
-仓库需配置 NPM_AUTOMATION_TOKEN，具有指定包发布权限并满足 npm 策略；密钥仅提供给上传步骤，不写源码、日志或文档。工作流声明 npm-release environment，但**声明环境不等于已经配置维护者审批规则**，规则需要仓库维护者单独设置。本项目历史发布使用明确用户授权和工作流确认，不能称为人工环境审批已验收。
+仓库需配置 NPM_AUTOMATION_TOKEN，具有指定包发布权限并满足 npm 策略；密钥仅提供给上传步骤，不写源码、日志或文档。npm 发布与公开核验绑定 `npm-release`，GitHub Release 绑定 `execution-bus-release`；**声明环境不等于已经配置维护者审批规则**，规则需要仓库维护者单独设置。本项目历史发布使用明确用户授权和工作流确认，不能称为人工环境审批已验收。
 
 发布步骤：
 
@@ -45,7 +45,7 @@ npm run test:install -- artifacts/candidate/feng0531-dsh-execution-bus-X.Y.Z.tgz
 3. 要求同一提交、同一标签的最新 push CI 成功，下载四份候选，与本次候选逐字节比较。门禁脚本从 main 读取，候选与四份矩阵制品仍取自该标签；CI 矩阵变更不会把已推送标签卡死在旧制品名上。
 4. 对同一 tgz 做隔离安装，保留发布候选制品。
 5. 查询 npm 已有版本：存在且 integrity 相同则跳过上传；不一致停止。确实未找到时才上传固定 tgz，禁用生命周期脚本。
-6. 有界核对公开 npm 元数据 integrity 和实际下载字节；成功后才创建非草稿、非预发布 GitHub Release，上传同一个 tgz 与 SHA256SUMS.txt。
+6. 有界核对公开 npm 元数据 integrity 和实际下载字节；成功后才启动 GitHub 发布作业。该作业按制品 ID 下载同一个候选，重新核对 SHA-256，再将同一个 tgz 与 SHA256SUMS.txt 上传到非草稿、非预发布的 GitHub Release。
 
 ## 5. 失败恢复与发布后核验
 
