@@ -33,6 +33,8 @@ test("package whitelist rejects missing exports and sensitive additions", () => 
     "dist/mode.d.ts",
     "dist/plugin.js",
     "dist/plugin.d.ts",
+    "dist/ptc.js",
+    "dist/ptc.d.ts",
     "dist/preset.js",
     "dist/preset.d.ts",
     "dist/product.js",
@@ -153,7 +155,10 @@ test("all host peers and locked DSH components target 0.2.3-alpha.2 without mixe
     ...pkg.peerDependencies,
     ...pkg.devDependencies,
   })) {
-    if (name.startsWith("@deepseek-ai/dsh-"))
+    if (name === "@deepseek-ai/dsh-tool-registry-ptc") {
+      assert.equal(version, pkg.peerDependencies["@deepseek-ai/dsh-tools"]);
+      assert.equal(pkg.peerDependenciesMeta[name].optional, true);
+    } else if (name.startsWith("@deepseek-ai/dsh-"))
       assert.equal(version, target, name);
   }
   const components = Object.entries(lock.packages).filter(([name]) =>

@@ -49,7 +49,7 @@ try {
     "@deepseek-ai/cordis": "4.2.0-alpha.1",
     "@deepseek-ai/cordis-plugin-include": "1.2.0-alpha.1",
   };
-  const specs = Object.keys(expected.peerDependencies).map((name) =>
+  const specs = Object.keys(expected.peerDependencies).filter(name => name !== "@deepseek-ai/dsh-tool-registry-ptc").map((name) =>
     name + "@" + (hostPins[name] ?? hostTarget),
   );
   // Match the loader in the locked alpha.2 host SDK instead of allowing its
@@ -85,6 +85,7 @@ try {
   assert.equal(actual.version, expected.version);
   assert.deepEqual(actual.peerDependencies, expected.peerDependencies);
   for (const [name, range] of Object.entries(expected.peerDependencies)) {
+    if (name === "@deepseek-ai/dsh-tool-registry-ptc") continue; // Absent on the locked alpha.2 host.
     const peer = JSON.parse(
       await readFile(
         path.join(temp, "node_modules", name, "package.json"),

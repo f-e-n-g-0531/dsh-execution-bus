@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-const DEFAULT = ["0.2.0-rc.1", "0.2.1-rc.5", "0.2.2-alpha.2", "0.2.2-rc.1", "0.2.2-rc.3", "0.2.3-alpha.2"];
+const DEFAULT = ["0.2.0-rc.1", "0.2.1-rc.5", "0.2.2-alpha.2", "0.2.2-rc.1", "0.2.2-rc.3", "0.2.3-alpha.2", "0.2.3-alpha.3", "0.2.3-alpha.4", "0.3.0-alpha.1", "0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.3"];
 const HOST_NAMES = ["dsh-agent-preset-registry", "dsh-agent", "dsh-llm", "dsh-session", "dsh-sandbox-policy", "dsh-user-approval", "dsh-working-directory", "dsh-scope", "dsh-system-prompt", "dsh-tools"];
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 const json = bytes => JSON.parse(String(bytes).replace(/^\uFEFF/, ""));
@@ -105,6 +105,7 @@ export async function main(args = process.argv.slice(2), root = process.cwd()) {
       await writeFile(path.join(temp, "package.json"), JSON.stringify({ private: true, type: "module" }));
       // Resolve each host release's declared peers; never force or use legacy-peer-deps.
       const specs = HOST_NAMES.map(name => "@deepseek-ai/" + name + "@" + version);
+      if (/^0\.(?:2\.3-alpha\.[34]|3\.)/.test(version)) specs.push("@deepseek-ai/dsh-tool-registry-ptc@" + version);
       row.installation.command = [process.execPath, process.env.npm_execpath, "install", "--ignore-scripts", "--no-audit", "--no-fund", "--save-exact", ...specs];
       phase = "installation";
       const install = run(process.execPath, row.installation.command.slice(1), temp, path.join(temp, "runtime-records"));

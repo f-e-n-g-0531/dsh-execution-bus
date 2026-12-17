@@ -8,7 +8,7 @@ import { parseQuery, queryRuns } from "./query.js";
 import { comparePlans } from "./plan-diff.js";
 import { NotificationStore } from "./notifications.js";
 import { deliverNotification } from "./notification-delivery.js";
-import { executeHostTool } from "./host-compat.js";
+import { executeHostTool, hasAdmission, nestedCall } from "./host-compat.js";
 import { ERRORS } from "../error-codes.js";
 import { runProgress, runGuidance } from "../presentation.js";
 import { RuntimeExecutor } from "./executor.js";
@@ -140,7 +140,7 @@ export function describeCapabilities(raw, exec, delegationPolicy, capacityBusy =
             : !parentAdmission
                 ? "parent_admission_missing"
                 : "execution_checks_required",
-        ordinaryAsync: !parentAdmission,
+        ordinaryAsync: !hasAdmission(exec),
         workerAsync: false,
         workerTools: ["read", "glob", "grep"],
         limits: {
@@ -156,7 +156,7 @@ export function describeCapabilities(raw, exec, delegationPolicy, capacityBusy =
             capacityBusy: capacityBusy,
         },
         authorization: "checked_at_execution",
-        message: "能力说明不代表授权、工具/模型可用或容量预留；查询本身不初始化存储、不检查或获取根锁；未初始化时 capacityBusy 为 null（未知），不能推断根锁是否存在。布尔值仅为同模块/进程/运行根目录的运行准入繁忙瞬时观察，false 不保证有空槽或执行成功，不涵盖普通宿主调用/后台 Job 的实际存活。每次执行仍须通过宿主准入。Worker 需要可信父策略适配器及有效父 toolSet；普通异步调用仅适用于无 toolSet 的受控宿主集成。",
+        message: "能力说明不代表授权、工具/模型可用或容量预留；查询本身不初始化存储、不检查或获取根锁；未初始化时 capacityBusy 为 null（未知），不能推断根锁是否存在。布尔值仅为同模块/进程/运行根目录的运行准入繁忙瞬时观察，false 不保证有空槽或执行成功，不涵盖普通宿主调用/后台 Job 的实际存活。每次执行仍须通过宿主准入。Worker 需要可信父策略适配器及有效父 toolSet；普通异步调用仅适用于无 toolSet 或 toolStep 的受控宿主集成。",
     };
 }
 /** Scope facade over a process-wide, root-keyed execution owner. */
@@ -270,7 +270,7 @@ export class RuntimeService {
             throw Error(ERRORS.RUNTIME_AGENT_ASYNC_UNSUPPORTED);
         // Ordinary nested tools also lose their step admission after detaching.
         // Do not drop or re-resolve it to synthesize broader host permissions.
-        if ((background || input.async === true) && exec.toolSet !== undefined)
+        if ((background || input.async === true) && hasAdmission(exec))
             throw Error(ERRORS.RUNTIME_ASYNC_ADMISSION_UNSUPPORTED);
         if (plan.handoff !== undefined)
             this.validateHandoff(plan, sessionId);
@@ -1033,9 +1033,8 @@ export class RuntimeService {
                     ":runtime:" +
                     randomUUID()),
                 rootCallId: exec.rootCallId,
-                parent: exec.token,
+                ...nestedCall(exec),
                 agent: exec.agent,
-                toolSet: exec.toolSet,
                 arguments: input,
                 signal,
             });

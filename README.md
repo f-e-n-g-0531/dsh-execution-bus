@@ -4,7 +4,7 @@
 
 模型说明“做哪些步骤、先后有什么依赖”，萧何负责执行与保存结果；主助手（Lead）负责判断结果、继续修改和验收。适合把已经明确的重复操作交给运行时，而不是让模型每次重新编写调度代码。
 
-DSH 插件：`@feng0531/dsh-execution-bus` · [查看 npm 公开版本](https://www.npmjs.com/package/@feng0531/dsh-execution-bus) · 当前版本 **1.10.2** · [版本说明](<docs/releases/1.10.2.md>)
+DSH 插件：`@feng0531/dsh-execution-bus` · [查看 npm 公开版本](https://www.npmjs.com/package/@feng0531/dsh-execution-bus) · 当前版本 **1.10.3** · [版本说明](<docs/releases/1.10.3.md>)
 
 > **标准插件可运行普通工具计划**，也不影响 DSH 原生委派；但标准入口不会执行含 `agent` 步骤的计划。
 
@@ -32,7 +32,7 @@ DSH 插件：`@feng0531/dsh-execution-bus` · [查看 npm 公开版本](https://
 
 ### 1. 确认环境
 
-- 本版重点适配 DSH **0.2.3-alpha.2**；该宿主要求 Node.js **24.22.3+（24.x）或 26.13.1+**，以宿主安装要求为准。兼容范围仅包含已验证的 DSH V0.2 版本，不推导对未验证版本或未来版本的兼容。
+- 本版适配 DSH **0.2.3-alpha.2 至 0.3.0-rc.3**；该宿主要求 Node.js **24.22.3+（24.x）或 26.13.1+**，以宿主安装要求为准。兼容范围仅包含已验证的 DSH 版本，不推导对未验证版本或未来版本的兼容。
 - 宿主已有声明式 ptc 预设。萧何从它派生独立预设，不覆盖原 PTC 或全局工具。
 - 宿主依赖目标与已知告警见[宿主兼容性](<docs/host-compatibility.md>)。
 

@@ -41,8 +41,17 @@ export async function runHostSmoke(candidateDirectory, version = "unspecified") 
     const { executeHostTool } = await load("dist/runtime/host-compat.js");
     const { derivePreset } = await load("dist/preset.js");
     const mode = await load("dist/mode.js");
+    if (SessionProjectionRegistry.inject?.includes("sessionData")) {
+      const { SessionDataService } = await import("@deepseek-ai/dsh-session-data");
+      new SessionDataService(ctx);
+    }
     new SessionProjectionRegistry(ctx);
     await mountSystemPrompt(ctx); new ToolRuntime(ctx, {});
+    const registryApi = typeof ctx.tools.setRoot === "function";
+    if (registryApi) {
+      const { NativeToolRegistry } = await import("@deepseek-ai/dsh-tools/pipeline");
+      ctx.tools.setRoot(new NativeToolRegistry());
+    }
     const cwd = dir;
     ctx.provide("workingDirectory");
     ctx.set("workingDirectory", { defaultDirectory: cwd, get: () => cwd, ensure: async () => cwd, set: async () => cwd });
@@ -66,7 +75,7 @@ export async function runHostSmoke(candidateDirectory, version = "unspecified") 
       const scope = createScope(ctx, agent); scopes.push(scope); agent.ctx = scope.ctx; agents.set(id, agent);
       // Actually register the plugin in BOTH owner scopes, not just import it.
       plugin.apply(scope.ctx);
-      return { agent, call: (name, args) => executeHostTool(ctx, { name, arguments: args, callId: randomUUID(), agent, signal: new AbortController().signal }) };
+      return { agent, call: (name, args, options) => executeHostTool(ctx, { ...options, name, arguments: args, callId: randomUUID(), agent, signal: new AbortController().signal }) };
     };
     const a = owner("smoke-owner-a"), b = owner("smoke-owner-b");
     const ok = result => { assert.equal(result.isError, false, JSON.stringify(result)); return result.value; };
@@ -89,17 +98,44 @@ export async function runHostSmoke(candidateDirectory, version = "unspecified") 
     pass("actual root/parent/owner propagation", () => {
       assert.deepEqual(observations.map(x => x.name), ["runtime_run", "read"]);
       assert.ok(outer.token); assert.ok(outer.rootCallId);
-      assert.equal(nested.parent, outer.token); assert.equal(nested.rootCallId, outer.rootCallId);
+      assert.equal(nested.parent?.token ?? nested.parent, outer.token); assert.equal(nested.rootCallId, outer.rootCallId);
       assert.equal(outer.agent, a.agent); assert.equal(nested.agent, a.agent);
     });
     evidence.identityPropagation = { parentMatchesToken: true, rootMatches: true, ownerMatches: true };
+    if (registryApi) {
+      const { ToolStep } = await import("@deepseek-ai/dsh-tools/pipeline");
+      const run = ctx.tools.get("runtime_run", a.agent);
+      const restricted = ToolStep.capture({ getAll: () => [run] }, a.agent);
+      const invoke = (toolStep, async = false) => a.call("runtime_run", {
+        async, plan: { steps: [{ id: "step", tool: "read", input: { file_path: "scope" } }] },
+      }, { toolStep });
+      const full = ToolStep.capture(ctx.tools, a.agent);
+      assert.equal(ok(await invoke(full)).state, "succeeded");
+      assert.equal(ok(await invoke(restricted)).state, "failed");
+      denied(await invoke(full, true), "RUNTIME_ASYNC_ADMISSION_UNSUPPORTED");
+      checks.push("nested ToolStep identity and asynchronous admission");
+      const ptc = await load("dist/ptc.js");
+      const derived = derivePreset("- name: '@deepseek-ai/dsh-tool-registry-ptc'");
+      assert.equal(derived.plugins[0].name, "@feng0531/dsh-execution-bus/ptc");
+      const probe = owner("ptc-owner");
+      ptc.apply(probe.agent.ctx, ptc.Config({}));
+      const step = ToolStep.capture(ctx.tools, probe.agent);
+      assert.deepEqual(step.declarations.map(d => d.name), ["run_code"]);
+      const nestedRead = () => probe.call("read", { file_path: "probe" }, {
+        parent: nested.parent, toolStep: step,
+      });
+      assert.equal(ok(await nestedRead()).content, "probe");
+      probe.agent.ctx.tools.restrict({ allow: [] });
+      assert.equal((await nestedRead()).isError, true);
+      checks.push("derived PTC root and withdrawal of a pinned binding");
+    }
     const blocked = ok(await a.call("runtime_run", { plan: { steps: [{ id: "blocked", tool: "write", input: { file_path: "never-write", content: "no" } }] } }));
     pass("registered nested write denied by concrete host policy", () => {
       assert.equal(blocked.state, "failed"); assert.equal(blocked.steps[0].error, "RUNTIME_STEP_FAILED"); assert.equal(writes, 1);
       const write = observations.findLast(x => x.name === "write"); assert.ok(write?.parent);
     });
     // Check the exact host denial separately: runtime intentionally normalizes it.
-    const policyResult = await executeHostTool(ctx, { name: "write", arguments: {}, callId: randomUUID(), parent: outer.token, rootCallId: outer.rootCallId, agent: a.agent, signal: new AbortController().signal });
+    const policyResult = await executeHostTool(ctx, { name: "write", arguments: {}, callId: randomUUID(), parent: nested.parent, rootCallId: outer.rootCallId, agent: a.agent, signal: new AbortController().signal });
     pass("specific nested host denial reason", () => denied(policyResult, "SMOKE_NESTED_WRITE_DENIED"));
     const runB = ok(await b.call("runtime_run", { plan: { steps: [{ id: "file", tool: "read", input: { file_path: "private-b" } }] } }));
     pass("second owner ordinary DAG succeeds", () => assert.equal(runB.state, "succeeded"));

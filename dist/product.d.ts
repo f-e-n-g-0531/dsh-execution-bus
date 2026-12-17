@@ -196,7 +196,7 @@ export declare const RUNTIME_RUN_PARAMETERS: {
         };
         readonly async: {
             readonly type: "boolean";
-            readonly description: "仅不含 agent 且无批次准入集合的受控宿主调用可用 true；标准模型调用须同步，携带 toolSet 时异步提交报 RUNTIME_ASYNC_ADMISSION_UNSUPPORTED";
+            readonly description: "仅不含 agent 且无批次准入集合的受控宿主调用可用 true；标准模型调用须同步，携带 toolSet 或 toolStep 时异步提交报 RUNTIME_ASYNC_ADMISSION_UNSUPPORTED";
         };
     };
     readonly required: readonly ["plan"];

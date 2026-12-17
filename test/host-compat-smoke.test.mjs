@@ -92,7 +92,7 @@ test("matrix fingerprints bind file bytes, paths, source, dist and harness indep
       // Uses the existing matrix writer in a disposable fixture, with no npm or child execution.
       const report = await main(["--no-execute"], root);
       assert.equal(report.candidateUnchanged, true);
-      assert.equal(report.results.length, 6);
+      assert.equal(report.results.length, 12);
       assert.equal(process.exitCode, 1);
       assert.deepEqual(JSON.parse(await readFile(path.join(root, "artifacts/host-compatibility-results.json"), "utf8")), report);
       for (const row of report.results) {

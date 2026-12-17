@@ -71,7 +71,9 @@ export function derivePreset(content) {
         order: 20,
         description: "PTC 声明式工具 DAG（runtime_*）：标准宿主支持普通工具计划，独立分析可用原生委派；运行时 Worker 仅适用于显式接入可信父策略适配器的受控宿主。Lead 负责修改与验收，授权和沙箱由宿主管理，不保证 exactly-once。",
         plugins: [
-            ...rows,
+            ...rows.map(row => row.name === "@deepseek-ai/dsh-tool-registry-ptc"
+                ? { ...row, name: "@feng0531/dsh-execution-bus/ptc" }
+                : row),
             {
                 id: "xiao-he-runtime",
                 name: PRODUCT.modeEntry,
